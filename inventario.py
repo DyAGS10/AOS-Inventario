@@ -4,6 +4,10 @@ from tkinter import ttk, messagebox
 from pathlib import Path
 
 DB = Path(__file__).with_name('inventario.db')
+STOCK_MINIMO = 5
+
+def nivel_stock(cantidad):
+    return 'bajo' if cantidad <= STOCK_MINIMO else 'normal'
 
 def inicializar():
     with sqlite3.connect(DB) as conexion:
@@ -58,14 +62,14 @@ def mover(codigo, tipo, cantidad):
 def main():
     inicializar()
     ventana = tk.Tk()
-    ventana.title('AOS | Gestión de inventarios v1.3')
+    ventana.title('AOS | Gestión de inventarios v1.4')
     ventana.geometry('900x480')
     ventana.minsize(650, 350)
     ventana.configure(bg='#f1f5f9')
     encabezado = tk.Frame(ventana, bg='#17365d', padx=24, pady=20)
     encabezado.pack(fill='x')
     tk.Label(encabezado, text='AOS | Gestión de inventarios', font=('Segoe UI', 22, 'bold'), bg='#17365d', fg='white').pack(anchor='w')
-    tk.Label(encabezado, text='Consulta de existencias • Versión 1.3', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
+    tk.Label(encabezado, text='Consulta de existencias • Versión 1.4', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
     filtros = ttk.Frame(ventana, padding=(20, 10, 20, 0))
     filtros.pack(fill='x')
     ttk.Label(filtros, text='Buscar producto:').pack(side='left', padx=(0, 8))
@@ -74,11 +78,13 @@ def main():
     ttk.Button(filtros, text='Limpiar', command=lambda: busqueda.set('')).pack(side='left', padx=8)
     cuerpo = ttk.Frame(ventana, padding=20)
     cuerpo.pack(fill='both', expand=True)
-    columnas = ('id', 'nombre', 'categoria', 'stock', 'ubicacion')
+    columnas = ('id', 'nombre', 'categoria', 'stock', 'ubicacion', 'estado')
     tabla = ttk.Treeview(cuerpo, columns=columnas, show='headings')
-    for col, titulo, ancho in zip(columnas, ('Código', 'Producto', 'Categoría', 'Existencias', 'Ubicación'), (70, 240, 140, 100, 100)):
+    for col, titulo, ancho in zip(columnas, ('Código', 'Producto', 'Categoría', 'Existencias', 'Ubicación', 'Estado'), (60, 210, 120, 90, 80, 100)):
         tabla.heading(col, text=titulo)
         tabla.column(col, width=ancho, anchor='center' if col in ('id','stock','ubicacion') else 'w')
+    tabla.tag_configure('bajo', background='#fee2e2', foreground='#991b1b')
+    tabla.tag_configure('normal', background='#dcfce7', foreground='#166534')
     barra = ttk.Scrollbar(cuerpo, orient='vertical', command=tabla.yview)
     tabla.configure(yscrollcommand=barra.set)
     barra.pack(side='right', fill='y')
@@ -89,8 +95,10 @@ def main():
             tabla.delete(fila)
         datos = consultar(busqueda.get())
         for producto in datos:
-            tabla.insert('', 'end', values=producto)
-        estado.set(f'{len(datos)} productos encontrados | Datos de demostración')
+            nivel = nivel_stock(producto[3])
+            tabla.insert('', 'end', values=(*producto, 'Stock bajo' if nivel == 'bajo' else 'Disponible'), tags=(nivel,))
+        bajos = sum(nivel_stock(p[3]) == 'bajo' for p in datos)
+        estado.set(f'{len(datos)} productos encontrados | {bajos} con stock bajo (≤ {STOCK_MINIMO})')
     def abrir_registro():
         formulario = tk.Toplevel(ventana)
         formulario.title('Registrar producto')
