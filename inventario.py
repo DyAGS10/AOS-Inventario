@@ -11,6 +11,9 @@ def inicializar():
             id INTEGER PRIMARY KEY, nombre TEXT NOT NULL,
             categoria TEXT NOT NULL, stock INTEGER NOT NULL CHECK(stock >= 0),
             ubicacion TEXT NOT NULL)''')
+        conexion.execute("""CREATE TABLE IF NOT EXISTS movimientos (
+            id INTEGER PRIMARY KEY, producto_id INTEGER NOT NULL REFERENCES productos(id),
+            tipo TEXT NOT NULL, cantidad INTEGER NOT NULL, fecha TEXT DEFAULT CURRENT_TIMESTAMP)""")
         conexion.executemany('INSERT OR IGNORE INTO productos VALUES (?, ?, ?, ?, ?)', [
             (1, 'Cuaderno institucional', 'Papelería', 12, 'A1'),
             (2, 'Memoria USB 32 GB', 'Tecnología', 8, 'B1'),
@@ -34,17 +37,33 @@ def registrar(nombre, categoria, stock, ubicacion):
         conexion.execute('INSERT INTO productos (nombre, categoria, stock, ubicacion) VALUES (?, ?, ?, ?)', (nombre, categoria, cantidad, ubicacion))
 
 
+def mover(codigo, tipo, cantidad):
+    cantidad = int(cantidad)
+    if tipo not in ('Entrada', 'Salida') or not 0 < cantidad <= 2147483647:
+        raise ValueError('Selecciona un tipo y una cantidad positiva válida.')
+    with sqlite3.connect(DB) as conexion:
+        conexion.execute('BEGIN IMMEDIATE')
+        fila = conexion.execute('SELECT stock FROM productos WHERE id=?', (codigo,)).fetchone()
+        if fila is None:
+            raise ValueError('Producto no encontrado.')
+        nuevo = fila[0] + cantidad if tipo == 'Entrada' else fila[0] - cantidad
+        if not 0 <= nuevo <= 2147483647:
+            raise ValueError('Existencias insuficientes o límite excedido.')
+        conexion.execute('UPDATE productos SET stock=? WHERE id=?', (nuevo, codigo))
+        conexion.execute('INSERT INTO movimientos (producto_id, tipo, cantidad) VALUES (?, ?, ?)', (codigo, tipo, cantidad))
+
+
 def main():
     inicializar()
     ventana = tk.Tk()
-    ventana.title('AOS | Gestión de inventarios v1.1')
+    ventana.title('AOS | Gestión de inventarios v1.2')
     ventana.geometry('900x480')
     ventana.minsize(650, 350)
     ventana.configure(bg='#f1f5f9')
     encabezado = tk.Frame(ventana, bg='#17365d', padx=24, pady=20)
     encabezado.pack(fill='x')
     tk.Label(encabezado, text='AOS | Gestión de inventarios', font=('Segoe UI', 22, 'bold'), bg='#17365d', fg='white').pack(anchor='w')
-    tk.Label(encabezado, text='Consulta de existencias • Versión 1.1', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
+    tk.Label(encabezado, text='Consulta de existencias • Versión 1.2', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
     cuerpo = ttk.Frame(ventana, padding=20)
     cuerpo.pack(fill='both', expand=True)
     columnas = ('id', 'nombre', 'categoria', 'stock', 'ubicacion')
@@ -85,9 +104,36 @@ def main():
             formulario.destroy()
         ttk.Button(formulario, text='Guardar producto', command=guardar).grid(row=4, column=0, columnspan=2, pady=12)
         campos[0].focus_set()
+    def abrir_movimiento():
+        seleccion = tabla.selection()
+        if not seleccion:
+            messagebox.showwarning('Inventario', 'Selecciona un producto primero.')
+            return
+        codigo, nombre, *_ = tabla.item(seleccion[0], 'values')
+        formulario = tk.Toplevel(ventana)
+        formulario.title('Registrar movimiento')
+        formulario.transient(ventana)
+        formulario.grab_set()
+        ttk.Label(formulario, text=nombre).pack(padx=20, pady=10)
+        tipo = ttk.Combobox(formulario, values=('Entrada', 'Salida'), state='readonly')
+        tipo.set('Entrada')
+        tipo.pack(padx=20, pady=5)
+        ttk.Label(formulario, text='Cantidad').pack()
+        cantidad = ttk.Entry(formulario)
+        cantidad.pack(padx=20, pady=5)
+        def guardar():
+            try:
+                mover(codigo, tipo.get(), cantidad.get())
+            except (ValueError, sqlite3.Error) as error:
+                messagebox.showerror('Movimiento no registrado', str(error), parent=formulario)
+                return
+            actualizar()
+            formulario.destroy()
+        ttk.Button(formulario, text='Guardar movimiento', command=guardar).pack(pady=12)
     acciones = ttk.Frame(ventana)
     acciones.pack(pady=6)
     ttk.Button(acciones, text='Agregar producto', command=abrir_registro).pack(side='left', padx=5)
+    ttk.Button(acciones, text='Entradas y salidas', command=abrir_movimiento).pack(side='left', padx=5)
     ttk.Button(acciones, text='Actualizar inventario', command=actualizar).pack(side='left', padx=5)
     ttk.Label(ventana, textvariable=estado).pack(pady=(0, 12))
     actualizar()
