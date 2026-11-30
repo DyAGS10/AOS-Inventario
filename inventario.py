@@ -19,9 +19,11 @@ def inicializar():
             (2, 'Memoria USB 32 GB', 'Tecnología', 8, 'B1'),
             (3, 'Papel carta', 'Papelería', 20, 'A2')])
 
-def consultar():
+def consultar(busqueda=""):
     with sqlite3.connect(DB) as conexion:
-        return conexion.execute('SELECT * FROM productos ORDER BY id').fetchall()
+        datos = conexion.execute('SELECT * FROM productos ORDER BY id').fetchall()
+        texto = busqueda.strip().casefold()
+        return [fila for fila in datos if any(texto in str(fila[i]).casefold() for i in (1, 2, 4))]
 
 def registrar(nombre, categoria, stock, ubicacion):
     nombre, categoria, ubicacion = (v.strip() for v in (nombre, categoria, ubicacion))
@@ -56,14 +58,20 @@ def mover(codigo, tipo, cantidad):
 def main():
     inicializar()
     ventana = tk.Tk()
-    ventana.title('AOS | Gestión de inventarios v1.2')
+    ventana.title('AOS | Gestión de inventarios v1.3')
     ventana.geometry('900x480')
     ventana.minsize(650, 350)
     ventana.configure(bg='#f1f5f9')
     encabezado = tk.Frame(ventana, bg='#17365d', padx=24, pady=20)
     encabezado.pack(fill='x')
     tk.Label(encabezado, text='AOS | Gestión de inventarios', font=('Segoe UI', 22, 'bold'), bg='#17365d', fg='white').pack(anchor='w')
-    tk.Label(encabezado, text='Consulta de existencias • Versión 1.2', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
+    tk.Label(encabezado, text='Consulta de existencias • Versión 1.3', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
+    filtros = ttk.Frame(ventana, padding=(20, 10, 20, 0))
+    filtros.pack(fill='x')
+    ttk.Label(filtros, text='Buscar producto:').pack(side='left', padx=(0, 8))
+    busqueda = tk.StringVar()
+    ttk.Entry(filtros, textvariable=busqueda, width=35).pack(side='left')
+    ttk.Button(filtros, text='Limpiar', command=lambda: busqueda.set('')).pack(side='left', padx=8)
     cuerpo = ttk.Frame(ventana, padding=20)
     cuerpo.pack(fill='both', expand=True)
     columnas = ('id', 'nombre', 'categoria', 'stock', 'ubicacion')
@@ -79,10 +87,10 @@ def main():
     def actualizar():
         for fila in tabla.get_children():
             tabla.delete(fila)
-        datos = consultar()
+        datos = consultar(busqueda.get())
         for producto in datos:
             tabla.insert('', 'end', values=producto)
-        estado.set(f'{len(datos)} productos registrados | Datos de demostración')
+        estado.set(f'{len(datos)} productos encontrados | Datos de demostración')
     def abrir_registro():
         formulario = tk.Toplevel(ventana)
         formulario.title('Registrar producto')
@@ -136,6 +144,7 @@ def main():
     ttk.Button(acciones, text='Entradas y salidas', command=abrir_movimiento).pack(side='left', padx=5)
     ttk.Button(acciones, text='Actualizar inventario', command=actualizar).pack(side='left', padx=5)
     ttk.Label(ventana, textvariable=estado).pack(pady=(0, 12))
+    busqueda.trace_add('write', lambda *_: actualizar())
     actualizar()
     ventana.mainloop()
 
