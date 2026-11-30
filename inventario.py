@@ -1,6 +1,6 @@
 import sqlite3
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 
 DB = Path(__file__).with_name('inventario.db')
@@ -59,17 +59,40 @@ def mover(codigo, tipo, cantidad):
         conexion.execute('INSERT INTO movimientos (producto_id, tipo, cantidad) VALUES (?, ?, ?)', (codigo, tipo, cantidad))
 
 
+def exportar_excel(ruta):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = 'Inventario'
+    hoja.append(['Código', 'Producto', 'Categoría', 'Existencias', 'Ubicación', 'Estado'])
+    for producto in consultar():
+        hoja.append([*producto, 'Stock bajo' if nivel_stock(producto[3]) == 'bajo' else 'Disponible'])
+        for celda in hoja[hoja.max_row]:
+            if isinstance(celda.value, str):
+                celda.data_type = 's'
+            celda.fill = PatternFill('solid', fgColor='FEE2E2' if nivel_stock(producto[3]) == 'bajo' else 'DCFCE7')
+    for celda in hoja[1]:
+        celda.font = Font(bold=True, color='FFFFFF')
+        celda.fill = PatternFill('solid', fgColor='17365D')
+    for columna, ancho in zip('ABCDEF', (12, 32, 22, 16, 16, 18)):
+        hoja.column_dimensions[columna].width = ancho
+    hoja.freeze_panes = 'A2'
+    hoja.auto_filter.ref = hoja.dimensions
+    libro.save(ruta)
+
+
 def main():
     inicializar()
     ventana = tk.Tk()
-    ventana.title('AOS | Gestión de inventarios v1.4')
+    ventana.title('AOS | Gestión de inventarios v1.5')
     ventana.geometry('900x480')
     ventana.minsize(650, 350)
     ventana.configure(bg='#f1f5f9')
     encabezado = tk.Frame(ventana, bg='#17365d', padx=24, pady=20)
     encabezado.pack(fill='x')
     tk.Label(encabezado, text='AOS | Gestión de inventarios', font=('Segoe UI', 22, 'bold'), bg='#17365d', fg='white').pack(anchor='w')
-    tk.Label(encabezado, text='Consulta de existencias • Versión 1.4', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
+    tk.Label(encabezado, text='Consulta de existencias • Versión 1.5', bg='#17365d', fg='#dbeafe', font=('Segoe UI', 11)).pack(anchor='w')
     filtros = ttk.Frame(ventana, padding=(20, 10, 20, 0))
     filtros.pack(fill='x')
     ttk.Label(filtros, text='Buscar producto:').pack(side='left', padx=(0, 8))
@@ -146,11 +169,22 @@ def main():
             actualizar()
             formulario.destroy()
         ttk.Button(formulario, text='Guardar movimiento', command=guardar).pack(pady=12)
+    def guardar_excel():
+        ruta = filedialog.asksaveasfilename(parent=ventana, defaultextension='.xlsx', filetypes=[('Excel', '*.xlsx')], initialfile='Inventario_AOS.xlsx')
+        if not ruta:
+            return
+        try:
+            exportar_excel(ruta)
+        except (ImportError, OSError, sqlite3.Error, ValueError) as error:
+            messagebox.showerror('Error de exportación', str(error), parent=ventana)
+            return
+        messagebox.showinfo('Exportación completada', 'Inventario exportado correctamente.', parent=ventana)
     acciones = ttk.Frame(ventana)
     acciones.pack(pady=6)
     ttk.Button(acciones, text='Agregar producto', command=abrir_registro).pack(side='left', padx=5)
     ttk.Button(acciones, text='Entradas y salidas', command=abrir_movimiento).pack(side='left', padx=5)
     ttk.Button(acciones, text='Actualizar inventario', command=actualizar).pack(side='left', padx=5)
+    ttk.Button(acciones, text='Exportar a Excel', command=guardar_excel).pack(side='left', padx=5)
     ttk.Label(ventana, textvariable=estado).pack(pady=(0, 12))
     busqueda.trace_add('write', lambda *_: actualizar())
     actualizar()
